@@ -1,0 +1,17 @@
+# Rust build artifacts and Cargo lockfile (for binary/app crates)
+/target
+Cargo.lock
+
+# Packaged / release staging artifacts
+/dist
+
+# macOS and Linux system/editor clutter
+.DS_Store
+.DS_Store?
+._*
+Thumbs.db
+*.swp
+*.swo
+*~
+.idea/
+.vscode/

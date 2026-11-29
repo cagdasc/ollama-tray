@@ -1,0 +1,32 @@
+[package]
+name = "ollama-tray"
+version = "0.1.0"
+edition = "2024"
+description = "Lightweight system tray monitor for Ollama models, memory, and GPU usage"
+license = "MIT"
+
+[dependencies]
+muda = "0.22"
+reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "json", "rustls"] }
+resvg = "0.50"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sysinfo = "0.40.4"
+tiny-skia = "0.12"
+tray-icon = "0.27"
+winit = "0.30"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+nvml-wrapper = "0.13"
+
+[package.metadata.deb]
+maintainer = "Cagdas Caglak"
+copyright = "2026, Cagdas Caglak"
+section = "utils"
+priority = "optional"
+depends = "$auto, libayatana-appindicator3-1"
+recommends = "libnvidia-ml1"
+assets = [
+    ["target/release/ollama-tray", "usr/bin/ollama-tray", "755"],
+]

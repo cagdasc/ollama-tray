@@ -1,0 +1,77 @@
+name: Build Release on Tag
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            artifact_name: ollama-tray-linux-x86_64
+            build_deb: true
+          - os: macos-14
+            target: aarch64-apple-darwin
+            artifact_name: ollama-tray-macos-arm64
+            build_deb: false
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            artifact_name: ollama-tray-macos-x86_64
+            build_deb: false
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libayatana-appindicator3-dev libgtk-3-dev libpango1.0-dev libclang-dev pkg-config
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Cargo registry and builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Build release binary
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Install cargo-deb
+        if: matrix.build_deb
+        run: cargo install cargo-deb --locked
+
+      - name: Build .deb package
+        if: matrix.build_deb
+        run: cargo deb --target ${{ matrix.target }} --no-build
+
+      - name: Package artifacts
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp "target/${{ matrix.target }}/release/ollama-tray" "dist/${{ matrix.artifact_name }}"
+          tar -C dist -czf "dist/${{ matrix.artifact_name }}.tar.gz" "${{ matrix.artifact_name }}"
+          if [ "${{ matrix.build_deb }}" = "true" ]; then
+            cp target/${{ matrix.target }}/debian/*.deb dist/
+          fi
+
+      - name: Upload GitHub Release assets
+        uses: softprops/action-gh-release@v3
+        with:
+          files: dist/*
+          generate_release_notes: true
