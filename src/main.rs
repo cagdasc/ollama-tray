@@ -191,8 +191,8 @@ impl App {
         let ram_item = MenuItem::new("RAM: -- / -- GiB", false, None);
         let gpu_item = MenuItem::new("GPU: Loading...", false, None);
 
-        let loaded_sub = Submenu::new("Loaded Models (0)", true);
-        let avail_sub = Submenu::new("Available Models (0)", true);
+        let loaded_sub = Submenu::new("Loaded Models", true);
+        let avail_sub = Submenu::new("Available Models", true);
 
         let refresh_item = MenuItem::new("Refresh Now", true, None);
         self.refresh_id = refresh_item.id().as_ref().to_string();
@@ -244,8 +244,6 @@ impl App {
         }
 
         if let Some(loaded_sub) = &self.loaded_sub {
-            loaded_sub.set_text(&format!("Loaded Models ({})", snap.running.len()));
-
             let mut desired: Vec<(String, bool)> = Vec::new();
             let mut unload_targets: Vec<Option<String>> = Vec::new();
 
@@ -285,8 +283,6 @@ impl App {
         }
 
         if let Some(avail_sub) = &self.avail_sub {
-            avail_sub.set_text(&format!("Available Models ({})", snap.available.len()));
-
             let desired: Vec<(String, bool)> = if snap.available.is_empty() {
                 vec![("No local models found".to_string(), false)]
             } else {

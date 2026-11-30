@@ -2,7 +2,7 @@
 
 A lightweight cross-platform (Linux + macOS) system tray monitor for [Ollama](https://ollama.com), built in Rust.
 
-![ollama-tray screenshot](docs/screenshot.png)
+![ollama-tray screenshot](assets/screenshot.png)
 
 ## Features
 
