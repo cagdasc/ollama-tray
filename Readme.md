@@ -1,6 +1,6 @@
 # ollama-tray
 
-A lightweight cross-platform (Linux + macOS) system tray monitor for [Ollama](https://ollama.com), built in Rust.
+A lightweight Linux system tray monitor for [Ollama](https://ollama.com), built in Rust.
 
 ![ollama-tray screenshot](assets/screenshot.png)
 
@@ -37,7 +37,7 @@ Build a Debian package using [`cargo-deb`](https://github.com/kornelski/cargo-de
 ```bash
 cargo install cargo-deb
 cargo deb
-sudo apt-get install -y ./target/debian/ollama-tray_0.1.0-1_amd64.deb
+sudo apt-get install -y ./target/debian/ollama-tray_0.2.0-1_amd64.deb
 ```
 
 ## Running in the Background
@@ -69,10 +69,9 @@ systemctl --user enable --now ollama-tray.service
 systemctl --user status ollama-tray.service
 ```
 
-### Quick Detach / macOS
+### Quick Detach
 
 * **Linux (one-off background):** `nohup ollama-tray >/dev/null 2>&1 &`
-* **macOS (one-off background):** `/path/to/ollama-tray >/dev/null 2>&1 &`
 
 ## License
 

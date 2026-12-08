@@ -1,6 +1,6 @@
 [package]
 name = "ollama-tray"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Lightweight system tray monitor for Ollama models, memory, and GPU usage"
 license = "MIT"

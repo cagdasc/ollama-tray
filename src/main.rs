@@ -240,7 +240,12 @@ impl App {
         }
 
         if let Some(gpu_item) = &self.gpu_item {
-            gpu_item.set_text(&telem.gpu_summary);
+            let gpu_text = if let Some(temp) = telem.gpu_temperature_c {
+                format!("{}  •  {}°C", telem.gpu_summary, temp)
+            } else {
+                telem.gpu_summary.clone()
+            };
+            gpu_item.set_text(&gpu_text);
         }
 
         if let Some(loaded_sub) = &self.loaded_sub {
@@ -255,15 +260,29 @@ impl App {
                     let gib = 1024.0 * 1024.0 * 1024.0;
                     let total_gb = m.size as f64 / gib;
                     let vram_gb = m.size_vram as f64 / gib;
+                    let cpu_gb = total_gb - vram_gb;
+                    let gpu_pct = if m.size > 0 {
+                        (m.size_vram as f64 / m.size as f64) * 100.0
+                    } else {
+                        0.0
+                    };
+                    let cpu_pct = 100.0 - gpu_pct;
                     let ctx_part = if m.context_length > 0 {
                         format!(", ctx {}", m.context_length)
                     } else {
                         String::new()
                     };
+                    let offload_part = if m.size_vram > 0 && m.size_vram < m.size {
+                        format!(", CPU/GPU: {:.0}%/{:.0}%", cpu_pct, gpu_pct)
+                    } else if m.size_vram >= m.size && m.size > 0 {
+                        ", CPU/GPU: 0%/100%".to_string()
+                    } else {
+                        ", CPU/GPU: 100%/0%".to_string()
+                    };
                     desired.push((
                         format!(
-                            "{} — {:.1} GiB ({:.1} GiB VRAM{ctx_part})",
-                            m.name, total_gb, vram_gb
+                            "{} — {:.1} GiB ({:.1} GiB VRAM{}{}{ctx_part})",
+                            m.name, total_gb, vram_gb, offload_part, if cpu_gb > 0.0 { format!(" + {:.1} GiB CPU", cpu_gb) } else { "".to_string() }
                         ),
                         false,
                     ));
@@ -336,10 +355,11 @@ impl ApplicationHandler<AppEvent> for App {
             ram_used_gb: 0.0,
             ram_total_gb: 0.0,
             gpu_summary: "Loading...".to_string(),
+            gpu_temperature_c: None,
         };
 
         let menu = self.build_initial_menu(&initial_snap, &initial_telem);
-        let mut builder = TrayIconBuilder::new()
+        let builder = TrayIconBuilder::new()
             .with_tooltip("Ollama Tray")
             .with_icon(Self::build_icon())
             .with_menu(Box::new(menu));
