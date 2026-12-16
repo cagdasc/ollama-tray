@@ -53,21 +53,22 @@ impl TelemetryCollector {
     fn collect_gpu_summary(&self) -> (String, Option<u32>) {
         let mut temperature_c: Option<u32> = None;
 
-        if let Some(nvml) = &self.nvml {
-            if let Ok(device) = nvml.device_by_index(0) {
-                if let Ok(mem) = device.memory_info() {
-                    let gib = 1024.0 * 1024.0 * 1024.0;
-                    let used = mem.used as f64 / gib;
-                    let total = mem.total as f64 / gib;
-                    let name = device.name().unwrap_or_else(|_| "NVIDIA GPU".to_string());
+        if let Some(nvml) = &self.nvml
+            && let Ok(device) = nvml.device_by_index(0)
+            && let Ok(mem) = device.memory_info()
+        {
+            let gib = 1024.0 * 1024.0 * 1024.0;
+            let used = mem.used as f64 / gib;
+            let total = mem.total as f64 / gib;
+            let name = device.name().unwrap_or_else(|_| "NVIDIA GPU".to_string());
 
-                    if let Ok(temp) = device.temperature(nvml_wrapper::enum_wrappers::device::TemperatureSensor::Gpu) {
-                        temperature_c = Some(temp);
-                    }
-
-                    return (format!("{name}: {used:.1} / {total:.1} GiB VRAM"), temperature_c);
-                }
+            if let Ok(temp) =
+                device.temperature(nvml_wrapper::enum_wrappers::device::TemperatureSensor::Gpu)
+            {
+                temperature_c = Some(temp);
             }
+
+            return (format!("{name}: {used:.1} / {total:.1} GiB VRAM"), temperature_c);
         }
 
         if let Ok(entries) = std::fs::read_dir("/sys/class/drm") {

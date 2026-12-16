@@ -159,7 +159,8 @@ impl App {
         };
 
         let rgba = pixmap.data_mut();
-        for pixel in rgba.chunks_exact_mut(4) {
+        let (pixels, _) = rgba.as_chunks_mut::<4>();
+        for pixel in pixels {
             let alpha = pixel[3];
             if alpha == 0 {
                 pixel[0] = 0;
