@@ -1,11 +1,13 @@
 mod ollama;
 mod telemetry;
 
-use muda::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+use muda::{ContextMenu, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use ollama::{OllamaClient, OllamaSnapshot};
 use resvg::tiny_skia;
 use resvg::usvg;
 use std::collections::HashMap;
+#[cfg(target_os = "linux")]
+use std::path::PathBuf;
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
@@ -14,20 +16,40 @@ use telemetry::{SystemTelemetry, TelemetryCollector};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::window::WindowId;
 
 const OLLAMA_SVG: &[u8] = include_bytes!("../assets/ollama.svg");
 
+#[cfg(target_os = "linux")]
+#[allow(dead_code)]
+struct AppIndicatorTray {
+    indicator: libappindicator::AppIndicator,
+    _icon_dir: PathBuf,
+    _icon_file: PathBuf,
+    _menu: gtk::Menu,
+}
+
+#[cfg(target_os = "linux")]
+#[allow(dead_code)]
+enum TrayBackend {
+    AppIndicator(AppIndicatorTray),
+    Ksni(TrayIcon),
+}
+
+#[cfg(not(target_os = "linux"))]
+type TrayBackend = TrayIcon;
+
 enum AppEvent {
     SnapshotUpdated(OllamaSnapshot, SystemTelemetry),
+    Wake,
     UnloadModel(String),
     RefreshNow,
     Quit,
 }
 
 struct App {
-    tray: Option<TrayIcon>,
+    tray: Option<TrayBackend>,
     status_item: Option<MenuItem>,
     ram_item: Option<MenuItem>,
     gpu_item: Option<MenuItem>,
@@ -40,10 +62,11 @@ struct App {
     quit_id: String,
     tx: mpsc::Sender<AppEvent>,
     rx: mpsc::Receiver<AppEvent>,
+    event_proxy: EventLoopProxy<AppEvent>,
 }
 
 impl App {
-    fn new() -> Self {
+    fn new(event_proxy: EventLoopProxy<AppEvent>) -> Self {
         let (tx, rx) = mpsc::channel();
         Self {
             tray: None,
@@ -59,6 +82,7 @@ impl App {
             quit_id: String::new(),
             tx,
             rx,
+            event_proxy,
         }
     }
 
@@ -111,7 +135,7 @@ impl App {
         }
     }
 
-    fn build_icon() -> Icon {
+    fn render_icon() -> (Icon, Vec<u8>) {
         let size = 64u32;
         let opts = usvg::Options::default();
         let tree = usvg::Tree::from_data(OLLAMA_SVG, &opts).expect("failed to parse ollama.svg");
@@ -134,7 +158,7 @@ impl App {
             (0x00_u8, 0x00_u8, 0x00_u8)
         };
 
-        let mut rgba = pixmap.data().to_vec();
+        let rgba = pixmap.data_mut();
         for pixel in rgba.chunks_exact_mut(4) {
             let alpha = pixel[3];
             if alpha == 0 {
@@ -150,7 +174,69 @@ impl App {
             pixel[3] = alpha;
         }
 
-        Icon::from_rgba(rgba, size, size).expect("failed to build tray icon")
+        let icon_rgba = rgba.to_vec();
+        let png = pixmap.encode_png().expect("failed to encode tray icon");
+        let icon = Icon::from_rgba(icon_rgba, size, size).expect("failed to build tray icon");
+        (icon, png)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn use_appindicator_backend() -> bool {
+        ["XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "DESKTOP_SESSION"]
+            .into_iter()
+            .filter_map(|name| std::env::var(name).ok())
+            .flat_map(|value| {
+                value
+                    .split(':')
+                    .map(str::to_ascii_lowercase)
+                    .collect::<Vec<_>>()
+            })
+            .any(|desktop| desktop.contains("gnome") || desktop.contains("unity"))
+    }
+
+    #[cfg(target_os = "linux")]
+    fn build_appindicator_tray(menu: Menu, png: &[u8]) -> Result<TrayBackend, String> {
+        let icon_dir = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir)
+            .join("ollama-tray");
+        std::fs::create_dir_all(&icon_dir)
+            .map_err(|err| format!("failed to create tray icon directory: {err}"))?;
+
+        let icon_file = icon_dir.join("ollama-tray.png");
+        std::fs::write(&icon_file, png)
+            .map_err(|err| format!("failed to write tray icon: {err}"))?;
+
+        let mut gtk_menu = menu.gtk_context_menu();
+        let mut indicator = libappindicator::AppIndicator::with_path(
+            "ollama-tray",
+            "ollama-tray",
+            &icon_dir.to_string_lossy(),
+        );
+        indicator.set_menu(&mut gtk_menu);
+        indicator.set_status(libappindicator::AppIndicatorStatus::Active);
+
+        Ok(TrayBackend::AppIndicator(AppIndicatorTray {
+            indicator,
+            _icon_dir: icon_dir,
+            _icon_file: icon_file,
+            _menu: gtk_menu,
+        }))
+    }
+
+    #[cfg(target_os = "linux")]
+    fn build_tray(menu: Menu, icon: Icon, png: &[u8]) -> Result<TrayBackend, String> {
+        if Self::use_appindicator_backend() {
+            Self::build_appindicator_tray(menu, png)
+        } else {
+            TrayIconBuilder::new()
+                .with_tooltip("Ollama Tray")
+                .with_icon(icon)
+                .with_menu(Box::new(menu))
+                .build()
+                .map(TrayBackend::Ksni)
+                .map_err(|err| format!("failed to create tray icon: {err}"))
+        }
     }
 
     fn sync_submenu_items(
@@ -324,6 +410,7 @@ impl App {
 
     fn spawn_poller(&self) {
         let tx = self.tx.clone();
+        let event_proxy = self.event_proxy.clone();
         thread::spawn(move || {
             let client = OllamaClient::new();
             let mut collector = TelemetryCollector::new();
@@ -334,6 +421,7 @@ impl App {
                 if tx.send(AppEvent::SnapshotUpdated(snap, telem)).is_err() {
                     break;
                 }
+                let _ = event_proxy.send_event(AppEvent::Wake);
                 thread::sleep(Duration::from_secs(4));
             }
         });
@@ -359,17 +447,25 @@ impl ApplicationHandler<AppEvent> for App {
         };
 
         let menu = self.build_initial_menu(&initial_snap, &initial_telem);
-        let builder = TrayIconBuilder::new()
-            .with_tooltip("Ollama Tray")
-            .with_icon(Self::build_icon())
-            .with_menu(Box::new(menu));
+        let (icon, png) = Self::render_icon();
 
-        #[cfg(target_os = "macos")]
-        {
-            builder = builder.with_icon_as_template(true);
-        }
+        #[cfg(target_os = "linux")]
+        let tray = Self::build_tray(menu, icon, &png).expect("failed to create tray icon");
 
-        let tray = builder.build().expect("failed to create tray icon");
+        #[cfg(not(target_os = "linux"))]
+        let tray = {
+            let mut builder = TrayIconBuilder::new()
+                .with_tooltip("Ollama Tray")
+                .with_icon(icon)
+                .with_menu(Box::new(menu));
+
+            #[cfg(target_os = "macos")]
+            {
+                builder = builder.with_icon_as_template(true);
+            }
+
+            builder.build().expect("failed to create tray icon")
+        };
 
         self.tray = Some(tray);
         self.spawn_poller();
@@ -399,8 +495,10 @@ impl ApplicationHandler<AppEvent> for App {
                 AppEvent::SnapshotUpdated(snap, telem) => {
                     self.update_menu(&snap, &telem);
                 }
+                AppEvent::Wake => {}
                 AppEvent::UnloadModel(model_name) => {
                     let tx = self.tx.clone();
+                    let event_proxy = self.event_proxy.clone();
                     thread::spawn(move || {
                         let client = OllamaClient::new();
                         let mut collector = TelemetryCollector::new();
@@ -412,10 +510,12 @@ impl ApplicationHandler<AppEvent> for App {
                             client.fetch_snapshot(),
                             collector.collect(),
                         ));
+                        let _ = event_proxy.send_event(AppEvent::Wake);
                     });
                 }
                 AppEvent::RefreshNow => {
                     let tx = self.tx.clone();
+                    let event_proxy = self.event_proxy.clone();
                     thread::spawn(move || {
                         let client = OllamaClient::new();
                         let mut collector = TelemetryCollector::new();
@@ -423,6 +523,7 @@ impl ApplicationHandler<AppEvent> for App {
                             client.fetch_snapshot(),
                             collector.collect(),
                         ));
+                        let _ = event_proxy.send_event(AppEvent::Wake);
                     });
                 }
                 AppEvent::Quit => {
@@ -433,6 +534,8 @@ impl ApplicationHandler<AppEvent> for App {
 
         event_loop.set_control_flow(ControlFlow::Wait);
     }
+
+    fn user_event(&mut self, _event_loop: &ActiveEventLoop, _event: AppEvent) {}
 }
 
 fn main() {
@@ -442,6 +545,6 @@ fn main() {
     let event_loop = EventLoop::<AppEvent>::with_user_event()
         .build()
         .expect("failed to build event loop");
-    let mut app = App::new();
+    let mut app = App::new(event_loop.create_proxy());
     event_loop.run_app(&mut app).expect("event loop error");
 }

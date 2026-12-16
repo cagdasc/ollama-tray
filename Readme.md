@@ -23,6 +23,9 @@ A lightweight Linux system tray monitor for [Ollama](https://ollama.com), built 
   sudo apt-get install -y libayatana-appindicator3-dev libgtk-3-dev libpango1.0-dev libclang-dev pkg-config
   ```
 
+The app uses the StatusNotifierItem backend on COSMIC and other non-GNOME desktops,
+and the AppIndicator backend on GNOME and Unity.
+
 ### Build & Run
 
 ```bash
@@ -37,7 +40,7 @@ Build a Debian package using [`cargo-deb`](https://github.com/kornelski/cargo-de
 ```bash
 cargo install cargo-deb
 cargo deb
-sudo apt-get install -y ./target/debian/ollama-tray_0.2.0-1_amd64.deb
+sudo apt-get install -y ./target/debian/ollama-tray_0.2.1-1_amd64.deb
 ```
 
 ## Running in the Background
